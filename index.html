@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <title>SplitCart — مقارنة أسعار البقالة</title>
+        <meta name="description" content="قارن سعر نفس الصنف ونفس الحجم بين كارفور وسعودي وسبينيز ونون وهايبر وان، وشوف تكلفة سلتك بمحل واحد أو بتقسيمها." />
+        <meta name="theme-color" content="#0f7b4f" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="SplitCart" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <link rel="manifest" href="manifest.webmanifest" />
+        <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+        <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+        <link rel="stylesheet" href="app.css" />
+    </head>
+    <body>
+        <div id="root"></div>
+        <script>
+            // Prices load first, then the app boots. Replacing data.json is the whole refresh.
+            (async () => {
+                try {
+                    const res = await fetch('data.json', { cache: 'no-cache' });
+                    if (!res.ok) throw new Error(String(res.status));
+                    window.__SPLITCART_DATA__ = await res.json();
+                } catch (err) {
+                    document.getElementById('root').innerHTML =
+                        '<p style="padding:24px;font-family:system-ui;text-align:center">مش قادر أحمّل ملف الأسعار (data.json). جرّب تحديث الصفحة.</p>';
+                    return;
+                }
+                await import('./app.js');
+                if ('serviceWorker' in navigator) {
+                    try {
+                        await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+                    } catch (err) {
+                        /* installability is a bonus, the app works without it */
+                    }
+                }
+            })();
+        </script>
+    </body>
+</html>
