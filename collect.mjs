@@ -11,7 +11,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
-const ROOT = path.resolve(import.meta.dirname, '..');
+const ROOT = import.meta.dirname;
 const STORE_DIR = path.join(ROOT, 'data', 'stores');
 const TODAY = new Date().toISOString().slice(0, 10);
 
