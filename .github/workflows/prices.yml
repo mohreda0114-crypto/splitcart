@@ -41,7 +41,7 @@ jobs:
               run: |
                   git config user.name "splitcart-bot"
                   git config user.email "splitcart-bot@users.noreply.github.com"
-                  git add data
+                  git add data data.json
                   if git diff --quiet --cached; then
                     echo "no changes"
                   else
