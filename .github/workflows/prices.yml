@@ -1,0 +1,50 @@
+name: prices
+
+# Daily price refresh. Runs on GitHub's own servers, so it keeps working with nobody's laptop on.
+on:
+    schedule:
+        # 04:15 UTC = 06:15 in Cairo, every day.
+        - cron: '15 4 * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: write
+
+concurrency:
+    group: prices
+    cancel-in-progress: false
+
+jobs:
+    collect:
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: '20'
+
+            # Carrefour and noon Now render their pages in the browser, so the job needs one.
+            - name: Install the browser used by the two rendered sites
+              run: |
+                  npm i --no-audit --no-fund playwright@1.49.1
+                  npx playwright install --with-deps chromium
+
+            - name: Collect prices
+              run: node collect.mjs
+
+            - name: Show what was collected
+              run: cat data/meta.json
+
+            - name: Commit the new data
+              run: |
+                  git config user.name "splitcart-bot"
+                  git config user.email "splitcart-bot@users.noreply.github.com"
+                  git add data
+                  if git diff --quiet --cached; then
+                    echo "no changes"
+                  else
+                    git commit -m "prices: $(date -u +%F)"
+                    git push
+                  fi
