@@ -34,7 +34,7 @@ async function graphqlStore(store) {
     for (;;) {
         const res = await fetch(store.endpoint, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', Store: 'ar_EG', 'User-Agent': 'SplitCart-collector/1.0' },
+            headers: { 'Content-Type': 'application/json', Store: 'default', 'User-Agent': 'SplitCart-collector/1.0' },
             body: JSON.stringify({ query: QUERY.replace('%d', page) }),
             signal: AbortSignal.timeout(60000),
         });
@@ -193,6 +193,10 @@ async function main() {
 
     await writeFile(path.join(ROOT, 'data', 'meta.json'), JSON.stringify(meta, null, 2));
     process.stdout.write('meta: ' + JSON.stringify(meta.stores) + '\n');
+
+    // Reprice the app's catalogue from today's rows (separate module, same run).
+    const { merge } = await import('./merge.mjs');
+    await merge();
 }
 
 main().catch((err) => {
