@@ -1,7 +1,11 @@
 // SplitCart price collector.
 //
 // Runs inside the repository, with no dependency on any external agent:
-//   node scripts/collect.mjs            (in GitHub Actions: daily cron)
+//   node collect.mjs            (in GitHub Actions: daily cron)
+//
+// Why a category walk instead of one big listing: an empty search caps at 10,000 and its
+// pages drift, so products quietly go missing (Hero Citrus Honey was findable by search but
+// absent from the listing). A single category is small enough to page through cleanly.
 //
 // Seoudi, Spinneys and Hyper One answer a plain GraphQL POST, so they need nothing but fetch.
 // Carrefour and noon Now only answer a real browser, so they are collected through Playwright
@@ -14,6 +18,8 @@ import path from 'node:path';
 const ROOT = import.meta.dirname;
 const STORE_DIR = path.join(ROOT, 'data', 'stores');
 const TODAY = new Date().toISOString().slice(0, 10);
+const PAGE = 100;
+const STORE_BUDGET_MS = Number(process.env.STORE_BUDGET_MS ?? 9 * 60 * 1000);
 
 const GRAPHQL_STORES = [
     { id: 'seoudi', name: 'سعودي', endpoint: 'https://mcprod.seoudisupermarket.com/graphql', base: 'https://www.seoudisupermarket.com/' },
@@ -21,47 +27,75 @@ const GRAPHQL_STORES = [
     { id: 'hyperone', name: 'هايبر وان', endpoint: 'https://mcprod.hyperone.com.eg/graphql', base: 'https://www.hyperone.com.eg/en/' },
 ];
 
-const PAGE_SIZE = Number(process.env.PAGE_SIZE ?? 500);
-const MAX_PAGES = Number(process.env.MAX_PAGES ?? 60);
-const QUERY =
-    `{products(search:"",pageSize:${PAGE_SIZE},currentPage:%d){total_count ` +
-    'items{name sku url_key stock_status price_range{minimum_price{final_price{value}}} categories{name}}}}';
+async function graphql(endpoint, query) {
+    const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Store: 'default', 'User-Agent': 'SplitCart-collector/1.0' },
+        body: JSON.stringify({ query }),
+        signal: AbortSignal.timeout(60000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.errors?.length) throw new Error(data.errors[0].message);
+    return data.data;
+}
+
+// Every leaf category of the store's tree.
+async function leafCategories(endpoint) {
+    const data = await graphql(endpoint, '{categories{items{id name children{id name children{id name children{id name}}}}}}');
+    const leaves = [];
+    const walk = (nodes) => {
+        for (const node of nodes ?? []) {
+            const kids = node.children ?? [];
+            if (kids.length) walk(kids);
+            else leaves.push({ id: node.id, name: node.name });
+        }
+    };
+    for (const root of data.categories?.items ?? []) walk([root]);
+    return leaves;
+}
 
 async function graphqlStore(store) {
-    const products = [];
-    let page = 1;
-    let total = null;
-    for (;;) {
-        const res = await fetch(store.endpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Store: 'default', 'User-Agent': 'SplitCart-collector/1.0' },
-            body: JSON.stringify({ query: QUERY.replace('%d', page) }),
-            signal: AbortSignal.timeout(60000),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const block = data?.data?.products;
-        if (!block) throw new Error(data?.errors?.[0]?.message ?? 'empty response');
-        total = block.total_count ?? total;
-        const items = block.items ?? [];
-        for (const it of items) {
-            const price = it?.price_range?.minimum_price?.final_price?.value;
-            if (typeof price !== 'number') continue;
-            products.push({
-                name: it.name,
-                price,
-                stock: it.stock_status === 'IN_STOCK' ? 'in' : 'out',
-                url: store.base + (it.url_key ?? ''),
-                cats: (it.categories ?? []).map((c) => c.name).filter(Boolean),
-            });
+    const leaves = await leafCategories(store.endpoint);
+    const seen = new Map();
+    const started = Date.now();
+    let pages = 0;
+    let stopped = false;
+    for (const leaf of leaves) {
+        if (Date.now() - started > STORE_BUDGET_MS) {
+            stopped = true;
+            break;
         }
-        process.stdout.write(`  ${store.id} page ${page}: ${items.length} items (total ${total})\n`);
-        if (!items.length || (total && page * PAGE_SIZE >= total)) break;
-        page += 1;
-        if (page > MAX_PAGES) break;
+        for (let page = 1; ; page += 1) {
+            const data = await graphql(
+                store.endpoint,
+                `{products(filter:{category_id:{eq:"${leaf.id}"}},pageSize:${PAGE},currentPage:${page})` +
+                    '{total_count items{name url_key stock_status price_range{minimum_price{final_price{value}}}}}}',
+            );
+            const block = data.products;
+            const items = block?.items ?? [];
+            pages += 1;
+            for (const it of items) {
+                if (!it?.url_key || seen.has(it.url_key)) continue;
+                const price = it.price_range?.minimum_price?.final_price?.value;
+                if (typeof price !== 'number') continue;
+                seen.set(it.url_key, {
+                    name: it.name,
+                    price,
+                    stock: it.stock_status === 'IN_STOCK' ? 'in' : 'out',
+                    url: store.base + it.url_key,
+                    cats: [leaf.name],
+                });
+            }
+            if (!items.length || page * PAGE >= (block?.total_count ?? 0)) break;
+        }
+        if (Date.now() - started > STORE_BUDGET_MS) {
+            stopped = true;
+            break;
+        }
     }
-    const seen = new Set();
-    return products.filter((p) => (seen.has(p.name + p.price) ? false : (seen.add(p.name + p.price), true)));
+    process.stdout.write(`  ${store.id}: ${leaves.length} categories, ${pages} pages, ${seen.size} products${stopped ? ' (time budget hit)' : ''}\n`);
+    return [...seen.values()];
 }
 
 // Carrefour and noon Now: a real browser, because their pages are rendered client-side.
@@ -81,7 +115,6 @@ async function browserStores() {
     });
     const page = await ctx.newPage();
 
-    // noon Now: category pages list products with names and prices in the card text.
     try {
         const rows = [];
         for (const url of ['https://minutes.noon.com/egypt-en/chilled', 'https://minutes.noon.com/egypt-en/food']) {
@@ -105,44 +138,6 @@ async function browserStores() {
 
     await browser.close();
     return out;
-}
-
-function normalizeName(s) {
-    return (s || '')
-        .replace(/[\u064B-\u0652\u0670]/g, '')
-        .replace(/[أإآ]/g, 'ا')
-        .replace(/ى/g, 'ي')
-        .replace(/ة/g, 'ه')
-        .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-        .toLowerCase()
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-const UNITS = [
-    [/(\d+(?:[.,]\d+)?)\s*(?:كجم|كيلوجرام|كيلو جرام|كج)\b/, 1000],
-    [/(\d+(?:[.,]\d+)?)\s*(?:جم|جرام|غرام|جرامات|g|gm|gr)\b/, 1],
-    [/(\d+(?:[.,]\d+)?)\s*(?:لتر|لترا|lt|ltr|l)\b/, 1000],
-    [/(\d+(?:[.,]\d+)?)\s*(?:مل|ملي|مليلتر|ml)\b/, 1],
-];
-
-function sizeOf(name) {
-    const n = normalizeName(name);
-    for (const [re, factor] of UNITS) {
-        const m = n.match(re);
-        if (m) return Math.round(parseFloat(m[1].replace(',', '.')) * factor);
-    }
-    return null;
-}
-
-function brandOf(name) {
-    const n = normalizeName(name)
-        .replace(/[0-9.,]+\s*(كجم|كيلوجرام|كج|جم|جرام|غرام|لتر|مل|g|gm|gr|kg|ml|l|lt)\b/g, ' ')
-        .replace(/[-–—|/\\]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    const words = n.split(' ').filter((w) => w.length > 1 && !/^\d+$/.test(w));
-    return words.slice(0, 2).join(' ');
 }
 
 async function main() {
