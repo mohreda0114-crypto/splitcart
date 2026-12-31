@@ -1,22 +1,22 @@
 {
-  "generatedAt": "2026-12-31T12:22:32.752Z",
+  "generatedAt": "2026-12-31T16:07:55.333Z",
   "stores": {
     "seoudi": {
       "name": "سعودي",
       "status": "ok",
-      "count": 6931,
+      "count": 23612,
       "checked": "2026-12-31"
     },
     "spinneys": {
       "name": "سبينيز",
       "status": "ok",
-      "count": 9944,
+      "count": 24984,
       "checked": "2026-12-31"
     },
     "hyperone": {
       "name": "هايبر وان",
       "status": "ok",
-      "count": 8317,
+      "count": 8333,
       "checked": "2026-12-31"
     },
     "noon": {
