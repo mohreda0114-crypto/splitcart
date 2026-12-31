@@ -121,11 +121,25 @@ export async function merge() {
     });
 
     data.stores = (data.stores ?? []).filter((s) => keptStoreIds.has(s.id));
-    // The honest date is the oldest price still on the page: the page is only as fresh as that.
-    const dates = [];
-    for (const it of data.items) for (const p of Object.values(it.prices ?? {})) if (p?.checked) dates.push(p.checked);
-    dates.sort();
-    data.checked = dates.length ? dates[0] : data.checked;
+    // The header carries the newest successful collection date, and the coverage line says how
+    // much of the page is actually from that day. The old behaviour (oldest price) made a fresh
+    // run look four days stale.
+    const okDates = Object.entries(meta.stores ?? {})
+        .filter(([, info]) => info.status === 'ok' && info.checked)
+        .map(([, info]) => info.checked)
+        .sort();
+    if (okDates.length) data.checked = okDates[okDates.length - 1];
+
+    let fresh = 0;
+    let total = 0;
+    for (const it of data.items) {
+        for (const p of Object.values(it.prices ?? {})) {
+            if (!p?.checked) continue;
+            total += 1;
+            if (p.checked === data.checked) fresh += 1;
+        }
+    }
+    data.coverage = { fresh, total, date: data.checked };
     data.updated = arDate(data.checked);
 
     await writeFile(path.join(ROOT, 'data.json'), JSON.stringify(data));
