@@ -1,5 +1,5 @@
 // SplitCart service worker. Bump CACHE when you ship a new build so phones pick it up.
-const CACHE = 'splitcart-2026-12-26-1';
+const CACHE = 'splitcart-2026-12-31-1';
 const SHELL = ['./', './index.html', './app.js', './app.css', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -21,8 +21,9 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(request.url);
     if (url.origin !== self.location.origin) return;
 
-    // Prices: always try the network first, so a new data.json shows up on the next open.
-    if (url.pathname.endsWith('/data.json')) {
+    // The shell and the prices always try the network first, so a new build or a new data.json
+    // shows up on the next open instead of sitting behind a cached copy for days.
+    if (/\.(json|js|css|html)$/.test(url.pathname) || url.pathname.endsWith('/')) {
         event.respondWith(
             fetch(request)
                 .then((res) => {
