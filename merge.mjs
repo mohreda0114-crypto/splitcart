@@ -142,6 +142,31 @@ export async function merge() {
     data.coverage = { fresh, total, date: data.checked };
     data.updated = arDate(data.checked);
 
+    // A store whose prices are on the page but which has no collector of its own still has to
+    // appear in the sources strip, with the date of its newest price, or the page hides where
+    // a fifth of its prices came from.
+    const perStore = {};
+    for (const it of data.items) {
+        for (const [id, p] of Object.entries(it.prices ?? {})) {
+            const rec = (perStore[id] ??= { count: 0, checked: null });
+            rec.count += 1;
+            if (p?.checked && (!rec.checked || p.checked > rec.checked)) rec.checked = p.checked;
+        }
+    }
+    for (const s of data.singles ?? []) {
+        const rec = (perStore[s.st] ??= { count: 0, checked: null });
+        rec.count += 1;
+    }
+    meta.stores = meta.stores ?? {};
+    let metaChanged = false;
+    for (const st of data.stores) {
+        const rec = perStore[st.id];
+        if (!rec || meta.stores[st.id]) continue;
+        meta.stores[st.id] = { status: 'no-collector', count: rec.count, checked: rec.checked };
+        metaChanged = true;
+    }
+    if (metaChanged) await writeFile(path.join(ROOT, 'data', 'meta.json'), JSON.stringify(meta, null, 2));
+
     await writeFile(path.join(ROOT, 'data.json'), JSON.stringify(data));
     process.stdout.write(
         `items ${before} -> ${data.items.length} (repriced ${repriced}, unmatched ${unmatched}, out-of-stock ${dropped}), ` +
