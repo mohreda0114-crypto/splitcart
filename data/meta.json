@@ -1,23 +1,23 @@
 {
-  "generatedAt": "2026-12-31T16:07:55.333Z",
+  "generatedAt": "2027-01-01T12:51:52.644Z",
   "stores": {
     "seoudi": {
       "name": "سعودي",
       "status": "ok",
-      "count": 23612,
-      "checked": "2026-12-31"
+      "count": 23557,
+      "checked": "2027-01-01"
     },
     "spinneys": {
       "name": "سبينيز",
       "status": "ok",
-      "count": 24984,
-      "checked": "2026-12-31"
+      "count": 23959,
+      "checked": "2027-01-01"
     },
     "hyperone": {
       "name": "هايبر وان",
       "status": "ok",
-      "count": 8333,
-      "checked": "2026-12-31"
+      "count": 8340,
+      "checked": "2027-01-01"
     },
     "noon": {
       "name": "نون",
@@ -26,6 +26,11 @@
       "count": 0,
       "checked": null,
       "stale": true
+    },
+    "carrefour": {
+      "status": "no-collector",
+      "count": 922,
+      "checked": "2026-12-26"
     }
   }
 }
